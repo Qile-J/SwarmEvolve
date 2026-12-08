@@ -55,3 +55,17 @@ On 21 problems from mathematical discovery and scientific computing, with Qwen3 
 ## Code
 
 The SwarmEvolve code will be released soon. For questions or early access, please reach out to the authors.
+
+## FAQ
+
+1. **Latent steps:** I use the same setup as LatentMAS and follow their formulation. In their code, the realignment step (W_a in Eq. 2 of our paper) is optional, and I found it works better turned off. So I use W_a = I and only rescale each hidden state to the mean norm of the input embeddings. With the realignment on, the latent steps can collapse and the summarizer writes broken code.
+
+2. **Speed:** the inference engine is important. Text-based agents usually run on fast vLLM servers, so for a fair comparison the latent agents need the same tricks and infrastructure. Here is what I did. All 450 agents of a round run as one batch, and agents that read the same parent program share one copy of its KV cache through vLLM's paged attention (FlashAttention kernel). The summarizers also decode as one batch with paged KV caches and prompt-lookup speculative decoding, which copies draft tokens from the parent programs in the context. With 14B and 32B-FP8, I also capture the decode steps in CUDA graphs. A plain Hugging Face generate loop will be much slower.
+
+3. **KV transfer:** before you concatenate the caches, rotate each agent's keys by R_delta to their new position (RoPE) and keep the values as they are. Order: problem statement, the 30 kept agents (focus prompt + 40 latent steps each), parent programs, summarizer instruction.
+
+4. **Program repair:** since we run small models, which write many broken programs, I use automatic code repair, as most frameworks do. Before evaluation, I drop duplicate programs, check the syntax, automatically add missing imports of standard packages (numpy, scipy, math and so on) and fix indentation.
+
+5. **Parameter tuning agent:** it is described in the paper but easy to miss. Each round, one agent reads the best program, its evaluation results and a list of all numbers in the code, and proposes one new value for one number (temperature 1.0, up to 24 new tokens). Up to 8 such one-number edits are evaluated per round.
+
+6. **Everything else:** the swarm layout, the summarizer temperatures and the focus prompts are in Appendix C and Supplementary Tables 3 and 4. Some of the prompts are only outlined in the appendix, so feel free to adapt them to the problems you are working on. The 16 math problems use the OpenEvolve problem statements, initial programs and evaluators.
